@@ -25,11 +25,13 @@ Telegram-бот, который знакомится с абитуриентом
 
 ## Запуск
 
+Свой Telegram ID покажет команда `/myid` (напишите её боту). Чтобы уведомления приходили только вам, задайте `ADMIN_IDS=<ваш ID>` в переменных окружения деплоя и не задавайте `MANAGER_IDS`. Позже, чтобы заявки шли другому человеку или чату, укажите его ID в `MANAGER_IDS` (общие заявки) или в `telegram_ids` менеджера в `config.json` (заявки по его ссылке).
+
 ```bash
 pip install -r requirements.txt
 export BOT_TOKEN=123:ABC            # токен от @BotFather
 export ADMIN_IDS=111111111          # Telegram ID админов (через запятую)
-export MANAGER_IDS=222222222        # кому слать уведомления (по умолчанию — ADMIN_IDS)
+export MANAGER_IDS=222222222        # кому слать уведомления (необязательно; по умолчанию — ADMIN_IDS)
 python bot.py
 ```
 

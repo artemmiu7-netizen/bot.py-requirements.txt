@@ -990,6 +990,12 @@ async def book(cb: CallbackQuery, lead: dict, iso: str, time_s: str) -> None:
 
 # ---------------------------------------------------------------- служебные команды
 
+@dp.message(Command("myid"))
+async def on_myid(message: Message) -> None:
+    """Подсказка для настройки: свой Telegram ID для ADMIN_IDS / MANAGER_IDS."""
+    await message.answer(f"Ваш Telegram ID: <code>{message.from_user.id}</code>")
+
+
 @dp.message(Command("stats"))
 async def on_stats(message: Message) -> None:
     """Админ видит всех, менеджер — только своих абитуриентов."""
