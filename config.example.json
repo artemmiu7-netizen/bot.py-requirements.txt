@@ -1,4 +1,5 @@
 {
+  "default_spreadsheet_id": "ВСТАВЬТЕ_ID_ОБЩЕЙ_ТАБЛИЦЫ_ЗАЯВОК",
   "persons": {
     "umid": {
       "title": "Умид",
@@ -11,13 +12,6 @@
       "telegram_ids": [
         123456789
       ]
-    },
-    "aziz": {
-      "title": "Азиз",
-      "spreadsheet_id": "ВСТАВЬТЕ_ID_ТАБЛИЦЫ_АЗИЗА",
-      "institutions": {
-        "school12": "Школа №12"
-      }
     }
   }
 }

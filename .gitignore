@@ -4,4 +4,6 @@ __pycache__/
 config.json
 credentials.json
 state.json
+leads.json
+leads.tmp
 .venv/
