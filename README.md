@@ -50,6 +50,19 @@ python bot.py
 Колонки: `Дата первого контакта | Telegram ID | Ник | ФИО | Школа | Телефон | Согласие | Смотрел направления | Запись на ДОД | Просил перезвонить | Источник`.
 Колонки изменились по сравнению с прежней версией, поэтому используйте новые или очищенные листы.
 
+### Запуск на хостинге без файлов
+
+Всё настраивается переменными окружения, файлы `config.json` и `credentials.json` не нужны:
+
+| Переменная | Что это |
+|---|---|
+| `BOT_TOKEN` | токен от [@BotFather](https://t.me/BotFather) |
+| `ADMIN_IDS` | ваш Telegram ID (узнать: `/myid`) |
+| `LEADS_SPREADSHEET_ID` | ID общей таблицы заявок |
+| `GOOGLE_CREDENTIALS_JSON` | содержимое JSON-ключа сервисного аккаунта целиком |
+
+Команда запуска: `python bot.py`. Файл `leads.json` на хостинге с временным диском пропадает при каждом деплое, поэтому ход знакомства незавершённых абитуриентов сбрасывается (завершённые заявки остаются в таблице). Менеджеров с отдельными ссылками удобнее задавать в `config.json`, а он нужен только для них.
+
 ### Переменные окружения
 
-`BOT_TOKEN` (обязательно), `ADMIN_IDS`, `MANAGER_IDS`, `TIMEZONE` (по умолчанию `Europe/Moscow`), `DATA_PATH`, `CONSENT_PATH`, `LEADS_PATH`, `CONFIG_PATH`, `GOOGLE_CREDENTIALS`, `LEADS_SPREADSHEET_ID`.
+`BOT_TOKEN` (обязательно), `ADMIN_IDS`, `MANAGER_IDS`, `TIMEZONE` (по умолчанию `Europe/Moscow`), `DATA_PATH`, `CONSENT_PATH`, `LEADS_PATH`, `CONFIG_PATH`, `GOOGLE_CREDENTIALS`, `GOOGLE_CREDENTIALS_JSON`, `LEADS_SPREADSHEET_ID`.

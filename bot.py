@@ -167,7 +167,9 @@ class Sheets:
         import gspread
 
         self.gspread = gspread
-        self.gc = gspread.service_account(filename=creds_path)
+        raw = os.getenv("GOOGLE_CREDENTIALS_JSON")  # содержимое ключа целиком — для хостингов без файлов
+        self.gc = (gspread.service_account_from_dict(json.loads(raw)) if raw
+                   else gspread.service_account(filename=creds_path))
         self.managers = managers
         self.default_id = default_id
         self._books: dict[str, object] = {}
@@ -1049,7 +1051,7 @@ async def main() -> None:
     bad = sum(1 for d in DIRS.values() for p in d["profiles"] for f in p["forms"] if f not in d["tariffs"])
     if bad:
         raise SystemExit(f"university.json: у {bad} форм обучения нет тарифа")
-    if Path(GOOGLE_CREDENTIALS).exists() and (managers or DEFAULT_SHEET_ID):
+    if (os.getenv("GOOGLE_CREDENTIALS_JSON") or Path(GOOGLE_CREDENTIALS).exists()) and (managers or DEFAULT_SHEET_ID):
         try:
             sheets = Sheets(GOOGLE_CREDENTIALS, managers, DEFAULT_SHEET_ID)
             await asyncio.to_thread(sheets.ensure_all)
