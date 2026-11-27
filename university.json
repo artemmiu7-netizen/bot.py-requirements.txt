@@ -2765,6 +2765,9 @@
   "horizon_days": 60,
   "min_notice_hours": 3,
   "closed_dates": [],
-  "locations_to_choose": true
+  "location": {
+   "address": "Москва, Ленинградский проспект, 17",
+   "metro": "м. Белорусская"
+  }
  }
 }

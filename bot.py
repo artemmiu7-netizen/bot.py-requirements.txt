@@ -96,24 +96,27 @@ def load_consent(path: str) -> str:
 
 
 def load_config(path: str) -> tuple[dict, str | None]:
-    """Необязательный config.json: ссылки по людям/УЗ и таблица по умолчанию."""
+    """Необязательный config.json: менеджеры (свои ссылки, ID, таблицы) и таблица по умолчанию."""
     default_id = os.getenv("LEADS_SPREADSHEET_ID") or None
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
     except FileNotFoundError:
         return {}, default_id
-    persons = raw.get("persons", {})
+    managers = raw.get("managers") or raw.get("persons") or {}
     key_re = re.compile(r"^[A-Za-z0-9_-]+$")
-    for p_key, person in persons.items():
-        for i_key in person["institutions"]:
-            payload = f"{p_key}{SEP}{i_key}"
-            if not key_re.match(payload) or SEP in p_key or SEP in i_key or len(payload) > 64:
+    for m_key, manager in managers.items():
+        if not key_re.match(m_key) or SEP in m_key or len(m_key) > 64:
+            raise ValueError(f"Недопустимый ключ менеджера «{m_key}»: только латиница, цифры, _ и -, без «{SEP}»")
+        manager.setdefault("title", m_key)
+        for i_key in manager.get("institutions", {}):
+            payload = f"{m_key}{SEP}{i_key}"
+            if not key_re.match(payload) or SEP in i_key or len(payload) > 64:
                 raise ValueError(
                     f"Недопустимый ключ «{payload}»: только латиница, цифры, _ и -, "
                     f"без «{SEP}» внутри ключа, до 64 символов вместе"
                 )
-    return persons, raw.get("default_spreadsheet_id") or default_id
+    return managers, raw.get("default_spreadsheet_id") or default_id
 
 
 def sheet_title(name: str) -> str:
@@ -139,10 +142,11 @@ TARIFFS: dict = DATA["tariffs"]
 DIRS: dict[str, dict] = {d["id"]: d for d in DATA["directions"]}
 GROUPS = DATA["groups"]
 OD = DATA["open_day"]
+OD_PLACE = f"{OD['location']['address']} ({OD['location']['metro']})"
 CONSENT_TEXT = load_consent(CONSENT_PATH)
 SUBJECTS = ["математика", "обществознание", "история", "литература", "информатика",
             "физика", "биология", "география", "иностранный язык"]
-persons, DEFAULT_SHEET_ID = load_config(CONFIG_PATH)
+managers, DEFAULT_SHEET_ID = load_config(CONFIG_PATH)
 
 
 # ---------------------------------------------------------------- таблицы
@@ -150,21 +154,26 @@ persons, DEFAULT_SHEET_ID = load_config(CONFIG_PATH)
 class Sheets:
     """Один лист на источник (человек + учебное заведение) или общий лист «Заявки»."""
 
-    def __init__(self, creds_path: str, persons: dict, default_id: str | None):
+    def __init__(self, creds_path: str, managers: dict, default_id: str | None):
         import gspread
 
         self.gspread = gspread
         self.gc = gspread.service_account(filename=creds_path)
-        self.persons = persons
+        self.managers = managers
         self.default_id = default_id
         self._books: dict[str, object] = {}
         self._sheets: dict[tuple[str, str], object] = {}
         self._lock = threading.Lock()
 
     def _target(self, source) -> tuple[str, str] | None:
-        if source and source[0] in self.persons and source[1] in self.persons[source[0]]["institutions"]:
-            cfg = self.persons[source[0]]
-            return cfg["spreadsheet_id"], sheet_title(cfg["institutions"][source[1]])
+        """Куда писать заявку: таблица менеджера (или общая) и название листа."""
+        m = self.managers.get(source[0]) if source else None
+        if m:
+            inst = m.get("institutions", {}).get(source[1]) if len(source) > 1 else None
+            if m.get("spreadsheet_id"):
+                return m["spreadsheet_id"], sheet_title(inst or "Заявки")
+            if self.default_id:
+                return self.default_id, sheet_title(f"{m['title']} — {inst}" if inst else m["title"])
         if self.default_id:
             return self.default_id, "Заявки"
         return None
@@ -187,11 +196,12 @@ class Sheets:
 
     def ensure_all(self) -> None:
         with self._lock:
-            for person, cfg in self.persons.items():
-                for inst in cfg["institutions"]:
-                    self._ws(self._target([person, inst]))
-            if self.default_id:
-                self._ws((self.default_id, "Заявки"))
+            targets = {self._target(None)}
+            for key, m in self.managers.items():
+                for inst in ["", *m.get("institutions", {})]:
+                    targets.add(self._target([key, inst]))
+            for t in sorted(x for x in targets if x):
+                self._ws(t)
 
     def upsert(self, source, uid: int, row: list) -> None:
         target = self._target(source)
@@ -221,11 +231,11 @@ class Sheets:
 # ---------------------------------------------------------------- заявки
 
 def source_label(source) -> str:
-    if source and source[0] in persons and source[1] in persons[source[0]]["institutions"]:
-        cfg = persons[source[0]]
-        return f"{cfg['title']} / {cfg['institutions'][source[1]]}"
-    return "прямой переход"
-
+    m = managers.get(source[0]) if source else None
+    if not m:
+        return "прямой переход"
+    inst = m.get("institutions", {}).get(source[1]) if len(source) > 1 else None
+    return f"{m['title']} / {inst}" if inst else m["title"]
 
 def dod_label(dod: dict | None) -> str:
     if not dod:
@@ -572,6 +582,7 @@ def dod_intro() -> str:
     return ("📅 <b>Запись на День открытых дверей</b>\n\n"
             f"Принимаем с понедельника по пятницу с {h['mon_fri'][0]} до {h['mon_fri'][1]}, "
             f"в субботу с {h['sat'][0]} до {h['sat'][1]}. Воскресенье — выходной.\n\n"
+            f"📍 Адрес: {esc(OD_PLACE)}\n\n"
             "Выберите удобный день в календаре 👇 (точки — дни без записи)")
 
 
@@ -636,16 +647,24 @@ leads = Leads(LEADS_PATH, None)
 
 
 def parse_payload(payload: str | None) -> list[str] | None:
-    if not payload or SEP not in payload:
+    """start-параметр: «<менеджер>» или «<менеджер>__<учебное заведение>»."""
+    if not payload:
         return None
-    person, inst = payload.split(SEP, 1)
-    if person in persons and inst in persons[person]["institutions"]:
-        return [person, inst]
-    return None
+    key, _, inst = payload.partition(SEP)
+    m = managers.get(key)
+    if not m:
+        return None
+    return [key, inst if inst in m.get("institutions", {}) else ""]
 
 
-async def notify_managers(bot: Bot, text: str) -> None:
-    for uid in MANAGER_IDS:
+def recipients(lead: dict | None) -> set[int]:
+    """Заявка менеджера уходит ему; без ссылки — общим менеджерам."""
+    src = lead.get("source") if lead else None
+    m = managers.get(src[0]) if src else None
+    return set(m["telegram_ids"]) if m and m.get("telegram_ids") else set(MANAGER_IDS)
+
+async def notify_managers(bot: Bot, text: str, lead: dict | None = None) -> None:
+    for uid in recipients(lead):
         try:
             await bot.send_message(uid, text)
         except Exception:
@@ -690,14 +709,14 @@ async def finish_registration(message: Message, lead: dict) -> None:
     await message.answer(f"Спасибо, {esc(short_name(lead))}! Знакомство завершено ✅",
                          reply_markup=ReplyKeyboardRemove())
     await message.answer("Что вас интересует? Выберите, с чего начать 👇", reply_markup=main_menu_kb())
-    await notify_managers(message.bot, "🆕 <b>Новый абитуриент</b>\n" + lead_card(lead))
+    await notify_managers(message.bot, "🆕 <b>Новый абитуриент</b>\n" + lead_card(lead), lead)
 
 
 @dp.message(CommandStart())
 async def on_start(message: Message, command: CommandObject) -> None:
     user = message.from_user
     lead = leads.get(user.id) or leads.create(user, parse_payload(command.args))
-    if not lead.get("source"):
+    if not lead.get("source") and not lead.get("consent_at"):
         lead["source"] = parse_payload(command.args)
     lead["nick"] = nick(user)
     await leads.save(lead)
@@ -905,7 +924,7 @@ async def on_callback(cb: CallbackQuery) -> None:
     elif data == "cb":
         lead["callback"] = stamp()
         await leads.save(lead)
-        await notify_managers(cb.bot, "📞 <b>Просьба перезвонить</b>\n" + lead_card(lead))
+        await notify_managers(cb.bot, "📞 <b>Просьба перезвонить</b>\n" + lead_card(lead), lead)
         await show(cb, f"Готово! Передал вашу просьбу менеджеру — он перезвонит на {esc(lead['phone'])}. "
                        "Или позвоните сами: " + ", ".join(UNI["phones"]), KB(BACK_MENU))
 
@@ -937,34 +956,24 @@ async def on_callback(cb: CallbackQuery) -> None:
         if time_s not in slots_for(d, now()):
             await show(cb, "Это время уже недоступно, выберите другое 🙂", calendar_kb(d.year, d.month, now()))
             return
-        campuses = UNI["campuses"]
-        if OD.get("locations_to_choose") and len(campuses) > 1:
-            rows = [[B(f"📍 {c['address']} ({c['metro']})", f"dl:{iso}:{hm}:{i}")] for i, c in enumerate(campuses)]
-            rows.append([B("← Другое время", f"dd:{iso}")])
-            await show(cb, f"📅 {fmt_date_ru(d)}, <b>{time_s}</b>\n\nКуда вам удобнее приехать?", KB(*rows))
-        else:
-            await book(cb, lead, iso, time_s, 0)
-    elif data.startswith("dl:"):
-        _, iso, hm, idx = data.split(":")
-        await book(cb, lead, iso, f"{hm[:2]}:{hm[2:]}", int(idx))
+        await book(cb, lead, iso, time_s)
     elif data == "dodx":
         lead["dod"] = None
         await leads.save(lead)
-        await notify_managers(cb.bot, "🚫 <b>Отмена записи на День открытых дверей</b>\n" + lead_card(lead))
+        await notify_managers(cb.bot, "🚫 <b>Отмена записи на День открытых дверей</b>\n" + lead_card(lead), lead)
         await show(cb, "Запись отменена. Если захотите — запишитесь снова в любой момент.", KB(BACK_MENU))
 
 
-async def book(cb: CallbackQuery, lead: dict, iso: str, time_s: str, campus_idx: int) -> None:
+async def book(cb: CallbackQuery, lead: dict, iso: str, time_s: str) -> None:
     d = date.fromisoformat(iso)
     if time_s not in slots_for(d, now()):
         await show(cb, "Это время уже недоступно, выберите другое 🙂", calendar_kb(d.year, d.month, now()))
         return
-    c = UNI["campuses"][campus_idx]
-    dod = {"date": iso, "time": time_s, "location": f"{c['address']} ({c['metro']})", "booked_at": stamp()}
+    dod = {"date": iso, "time": time_s, "location": OD_PLACE, "booked_at": stamp()}
     lead["dod"] = dod
     await leads.save(lead)
     await notify_managers(cb.bot, f"📅 <b>Запись на День открытых дверей</b>\n{fmt_date_ru(d)}, {time_s}\n"
-                                  f"📍 {esc(dod['location'])}\n" + lead_card(lead))
+                                  f"📍 {esc(dod['location'])}\n" + lead_card(lead), lead)
     await show(
         cb,
         "✅ <b>Вы записаны на День открытых дверей!</b>\n\n"
@@ -983,14 +992,19 @@ async def book(cb: CallbackQuery, lead: dict, iso: str, time_s: str, campus_idx:
 
 @dp.message(Command("stats"))
 async def on_stats(message: Message) -> None:
-    if message.from_user.id not in ADMIN_IDS:
+    """Админ видит всех, менеджер — только своих абитуриентов."""
+    uid = message.from_user.id
+    mine = {k for k, m in managers.items() if uid in m.get("telegram_ids", [])}
+    if uid not in ADMIN_IDS and not mine:
         return
-    done = [x for x in leads.data.values() if x["step"] == "done"]
+    pool = [x for x in leads.data.values()
+            if uid in ADMIN_IDS or (x.get("source") and x["source"][0] in mine)]
+    done = [x for x in pool if x["step"] == "done"]
     booked = [x for x in done if x.get("dod")]
     by_day: dict[str, int] = {}
     for x in booked:
         by_day[x["dod"]["date"]] = by_day.get(x["dod"]["date"], 0) + 1
-    lines = [f"📊 <b>Статистика</b>", f"Начали диалог: {len(leads.data)}",
+    lines = ["📊 <b>Статистика</b>", f"Начали диалог: {len(pool)}",
              f"Прошли знакомство: {len(done)}", f"Записаны на День открытых дверей: {len(booked)}",
              f"Просили перезвонить: {sum(1 for x in done if x.get('callback'))}"]
     if by_day:
@@ -1001,17 +1015,16 @@ async def on_stats(message: Message) -> None:
 
 @dp.message(Command("links"))
 async def on_links(message: Message, bot: Bot) -> None:
-    """Админ получает ссылки всех людей, человек из конфига — только свои."""
+    """Админ получает ссылки всех менеджеров, менеджер из конфига — только свои."""
     uid = message.from_user.id
-    is_admin = uid in ADMIN_IDS
-    visible = {p: cfg for p, cfg in persons.items() if is_admin or uid in cfg.get("telegram_ids", [])}
+    visible = {k: m for k, m in managers.items() if uid in ADMIN_IDS or uid in m.get("telegram_ids", [])}
     if not visible:
         return
     me = await bot.get_me()
-    for person, cfg in visible.items():
-        lines = [f"<b>{cfg['title']}</b>"]
-        for inst, title in cfg["institutions"].items():
-            lines.append(f"{title}:\nhttps://t.me/{me.username}?start={person}{SEP}{inst}")
+    for key, m in visible.items():
+        lines = [f"<b>{esc(m['title'])}</b>", f"Ссылка менеджера:\nhttps://t.me/{me.username}?start={key}"]
+        for inst, title in m.get("institutions", {}).items():
+            lines.append(f"{esc(title)}:\nhttps://t.me/{me.username}?start={key}{SEP}{inst}")
         await message.answer("\n\n".join(lines), disable_web_page_preview=True)
 
 
@@ -1021,9 +1034,9 @@ async def main() -> None:
     bad = sum(1 for d in DIRS.values() for p in d["profiles"] for f in p["forms"] if f not in d["tariffs"])
     if bad:
         raise SystemExit(f"university.json: у {bad} форм обучения нет тарифа")
-    if Path(GOOGLE_CREDENTIALS).exists() and (persons or DEFAULT_SHEET_ID):
+    if Path(GOOGLE_CREDENTIALS).exists() and (managers or DEFAULT_SHEET_ID):
         try:
-            sheets = Sheets(GOOGLE_CREDENTIALS, persons, DEFAULT_SHEET_ID)
+            sheets = Sheets(GOOGLE_CREDENTIALS, managers, DEFAULT_SHEET_ID)
             await asyncio.to_thread(sheets.ensure_all)
             leads.sheets = sheets
         except Exception:

@@ -1,17 +1,18 @@
 {
   "default_spreadsheet_id": "ВСТАВЬТЕ_ID_ОБЩЕЙ_ТАБЛИЦЫ_ЗАЯВОК",
-  "persons": {
-    "umid": {
-      "title": "Умид",
-      "spreadsheet_id": "ВСТАВЬТЕ_ID_ТАБЛИЦЫ_УМИДА",
+  "managers": {
+    "anna": {
+      "title": "Анна Иванова",
+      "telegram_ids": [123456789],
+      "spreadsheet_id": "ВСТАВЬТЕ_ID_ТАБЛИЦЫ_АННЫ"
+    },
+    "oleg": {
+      "title": "Олег Петров",
+      "telegram_ids": [987654321],
       "institutions": {
         "school1": "Школа №1",
-        "lyceum5": "Лицей №5",
-        "college": "Колледж связи"
-      },
-      "telegram_ids": [
-        123456789
-      ]
+        "lyceum5": "Лицей №5"
+      }
     }
   }
 }
