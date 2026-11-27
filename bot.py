@@ -51,8 +51,17 @@ def _ids(name: str) -> set[int]:
     return {int(x) for x in os.getenv(name, "").replace(" ", "").split(",") if x}
 
 
-ADMIN_IDS = _ids("ADMIN_IDS")
-MANAGER_IDS = _ids("MANAGER_IDS") or ADMIN_IDS
+def _cfg_ids(key: str) -> set[int]:
+    """ID из config.json (поля admin_ids / manager_ids) — удобно, если деплой берёт файл, а не переменные."""
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            return {int(x) for x in json.load(f).get(key, [])}
+    except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError):
+        return set()
+
+
+ADMIN_IDS = _ids("ADMIN_IDS") | _cfg_ids("admin_ids")
+MANAGER_IDS = _ids("MANAGER_IDS") | _cfg_ids("manager_ids") or ADMIN_IDS
 
 SEP = "__"  # разделитель в ссылке: <человек>__<УЗ>
 HEADER = [

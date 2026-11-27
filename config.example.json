@@ -1,4 +1,6 @@
 {
+  "admin_ids": [111111111],
+  "manager_ids": [],
   "default_spreadsheet_id": "ВСТАВЬТЕ_ID_ОБЩЕЙ_ТАБЛИЦЫ_ЗАЯВОК",
   "managers": {
     "anna": {
